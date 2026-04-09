@@ -458,6 +458,11 @@
             return;
           }
 
+          if (cell.revealed) {
+            event.preventDefault();
+            return;
+          }
+
           const result = await withAck("reveal_cell", { roomId: room.id, x, y });
           if (!result.ok) {
             showMessage(t("revealFailed"));
