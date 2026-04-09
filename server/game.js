@@ -176,6 +176,25 @@ function floodReveal(state, startX, startY, playerId) {
   return touched;
 }
 
+function revealSingleCell(state, cell, x, y, player) {
+  if (cell.isMine) {
+    cell.revealed = true;
+    cell.exploded = true;
+    cell.revealedBy = player.id;
+    return {
+      ok: true,
+      hitMine: true,
+      exploded: { x, y },
+      revealed: [],
+    };
+  }
+
+  return {
+    ok: true,
+    revealed: floodReveal(state, x, y, player.id),
+  };
+}
+
 function revealCell(state, x, y, player) {
   if (state.status !== GAME_STATUS.PLAYING) {
     return { ok: false, message: "游戏未开始" };
@@ -200,25 +219,97 @@ function revealCell(state, x, y, player) {
     state.startTime = Date.now();
   }
 
-  if (cell.isMine) {
-    cell.revealed = true;
-    cell.exploded = true;
-    cell.revealedBy = player.id;
-    state.lastAction = { type: "reveal", playerId: player.id, x, y };
+  const singleReveal = revealSingleCell(state, cell, x, y, player);
+  const revealed = singleReveal.revealed;
+  state.lastAction = { type: "reveal", playerId: player.id, x, y };
 
+  if (singleReveal.hitMine) {
     if (state.config.mode === "cooperative") {
       state.status = GAME_STATUS.FINISHED;
       state.endTime = Date.now();
-      return { ok: true, hitMine: true, gameOver: true };
+      return { ok: true, hitMine: true, gameOver: true, exploded: singleReveal.exploded };
     }
 
     player.eliminated = true;
     state.loserIds = Array.from(new Set([...state.loserIds, player.id]));
-    return { ok: true, hitMine: true, playerOut: true };
+    return { ok: true, hitMine: true, playerOut: true, exploded: singleReveal.exploded };
   }
 
-  const revealed = floodReveal(state, x, y, player.id);
-  state.lastAction = { type: "reveal", playerId: player.id, x, y };
+  if (state.revealedSafeCells >= state.safeCellsTotal) {
+    state.status = GAME_STATUS.FINISHED;
+    state.endTime = Date.now();
+    state.winnerId = player.id;
+    return { ok: true, revealed, victory: true };
+  }
+
+  return { ok: true, revealed };
+}
+
+function chordReveal(state, x, y, player) {
+  if (state.status !== GAME_STATUS.PLAYING) {
+    return { ok: false, message: "Game has not started" };
+  }
+
+  const cell = state.board[y]?.[x];
+  if (!cell) {
+    return { ok: false, message: "Invalid coordinates" };
+  }
+
+  if (player.eliminated) {
+    return { ok: false, message: "Player already eliminated" };
+  }
+
+  if (!cell.revealed || cell.adjacentMines <= 0) {
+    return { ok: false, message: "Cell cannot use chord reveal" };
+  }
+
+  const neighbors = getNeighbors(x, y, state.config.width, state.config.height);
+  const flaggedCount = neighbors.filter(
+    ({ x: nextX, y: nextY }) => state.board[nextY][nextX].flagged,
+  ).length;
+  if (flaggedCount !== cell.adjacentMines) {
+    return { ok: false, message: "Flag count does not match the number" };
+  }
+
+  const candidates = neighbors.filter(({ x: nextX, y: nextY }) => {
+    const target = state.board[nextY][nextX];
+    return !target.revealed && !target.flagged;
+  });
+
+  if (!candidates.length) {
+    return { ok: false, message: "No neighboring cells to reveal" };
+  }
+
+  const revealed = [];
+  let exploded = null;
+
+  for (const candidate of candidates) {
+    const target = state.board[candidate.y][candidate.x];
+    const result = revealSingleCell(state, target, candidate.x, candidate.y, player);
+
+    if (Array.isArray(result.revealed) && result.revealed.length) {
+      revealed.push(...result.revealed);
+    }
+
+    if (result.hitMine) {
+      exploded = result.exploded;
+      break;
+    }
+  }
+
+  state.lastAction = { type: "chord", playerId: player.id, x, y };
+
+  if (exploded) {
+    if (state.config.mode === "cooperative") {
+      state.status = GAME_STATUS.FINISHED;
+      state.endTime = Date.now();
+      return { ok: true, hitMine: true, gameOver: true, exploded, revealed };
+    }
+
+    player.eliminated = true;
+    state.loserIds = Array.from(new Set([...state.loserIds, player.id]));
+    return { ok: true, hitMine: true, playerOut: true, exploded, revealed };
+  }
 
   if (state.revealedSafeCells >= state.safeCellsTotal) {
     state.status = GAME_STATUS.FINISHED;
@@ -268,6 +359,7 @@ function revealAllMines(state) {
 module.exports = {
   GAME_STATUS,
   clampConfig,
+  chordReveal,
   createGameState,
   revealAllMines,
   revealCell,

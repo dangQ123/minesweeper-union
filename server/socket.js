@@ -1,6 +1,6 @@
-const { RoomManager, createId } = require("./room");
+const { RoomManager } = require("./room");
 
-function attachSocket(io) {
+function attachSocket(io, authManager) {
   const rooms = new RoomManager();
   const cleanupTimer = setInterval(() => {
     const expiredRooms = rooms.cleanupExpiredRooms();
@@ -24,6 +24,18 @@ function attachSocket(io) {
 
   cleanupTimer.unref?.();
 
+  io.use((socket, next) => {
+    const token = socket.handshake.auth?.authToken || "";
+    const result = authManager.verifySessionToken(token);
+    if (!result.ok) {
+      next(new Error(result.message || "未登录"));
+      return;
+    }
+
+    socket.data.auth = result.session;
+    next();
+  });
+
   function sendRoomList() {
     io.emit("room_list", rooms.listRooms());
   }
@@ -41,34 +53,35 @@ function attachSocket(io) {
   }
 
   io.on("connection", (socket) => {
-    const playerId = socket.handshake.auth?.playerId || createId("player");
-    const playerName =
-      String(socket.handshake.auth?.playerName || "").trim() || `玩家-${playerId.slice(-4)}`;
+    const playerId = socket.data.auth.username;
+    const playerName = socket.data.auth.username;
 
     socket.data.session = {
       id: playerId,
       name: playerName,
     };
 
-    socket.emit("session", socket.data.session);
+    socket.emit("session", {
+      ...socket.data.session,
+      expiresAt: socket.data.auth.expiresAt,
+    });
 
     const reconnected = rooms.reconnectPlayer(playerId, socket.id);
     if (reconnected) {
-      reconnected.player.name = playerName;
       emitRoomState(reconnected.room);
     }
     sendRoomList();
 
     socket.on("lobby_sync", () => {
-      socket.emit("session", getSession(socket));
+      socket.emit("session", {
+        ...getSession(socket),
+        expiresAt: socket.data.auth.expiresAt,
+      });
       socket.emit("room_list", rooms.listRooms());
     });
 
     socket.on("create_room", (payload = {}, callback = () => {}) => {
       const session = getSession(socket);
-      if (payload.playerName) {
-        session.name = String(payload.playerName).trim() || session.name;
-      }
       const currentRoomId = rooms.playerRoomIndex.get(session.id);
       if (currentRoomId) {
         rooms.leaveRoom(session.id, true);
@@ -85,11 +98,8 @@ function attachSocket(io) {
       callback({ ok: true, roomId: room.id });
     });
 
-    socket.on("join_room", ({ roomId, playerName } = {}, callback = () => {}) => {
+    socket.on("join_room", ({ roomId } = {}, callback = () => {}) => {
       const session = getSession(socket);
-      if (playerName) {
-        session.name = String(playerName).trim() || session.name;
-      }
       const currentRoomId = rooms.playerRoomIndex.get(session.id);
       if (currentRoomId && currentRoomId !== roomId) {
         rooms.leaveRoom(session.id, true);
@@ -152,6 +162,16 @@ function attachSocket(io) {
     socket.on("reveal_cell", ({ roomId, x, y }, callback = () => {}) => {
       const session = getSession(socket);
       const result = rooms.reveal(roomId, session.id, Number(x), Number(y));
+      callback(result.ok ? { ok: true } : result);
+      if (result.ok) {
+        emitRoomState(result.room);
+        sendRoomList();
+      }
+    });
+
+    socket.on("chord_reveal", ({ roomId, x, y }, callback = () => {}) => {
+      const session = getSession(socket);
+      const result = rooms.chord(roomId, session.id, Number(x), Number(y));
       callback(result.ok ? { ok: true } : result);
       if (result.ok) {
         emitRoomState(result.room);

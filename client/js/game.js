@@ -1,5 +1,5 @@
 (function () {
-  const { STORAGE_KEYS, createSocket } = window.MinesweeperSocket;
+  const { STORAGE_KEYS, createSocket, clearAuthSession } = window.MinesweeperSocket;
   const socket = createSocket();
   const params = new URLSearchParams(window.location.search);
   const requestedRoomId = params.get("room") || localStorage.getItem(STORAGE_KEYS.currentRoomId);
@@ -141,6 +141,15 @@
   function t(key, params = {}) {
     const template = translations[currentLanguage][key] || translations.zh[key] || key;
     return template.replace(/\{(\w+)\}/g, (_, token) => `${params[token] ?? ""}`);
+  }
+
+  function isAuthErrorMessage(message) {
+    return [
+      "未登录",
+      "登录已失效",
+      "登录已过期",
+      "用户不存在",
+    ].includes(message);
   }
 
   function showMessage(message) {
@@ -455,6 +464,20 @@
           }
         });
 
+        button.addEventListener("dblclick", async (event) => {
+          event.preventDefault();
+          hideFlagGesture();
+
+          if (!cell.revealed || cell.adjacentMines <= 0) {
+            return;
+          }
+
+          const result = await withAck("chord_reveal", { roomId: room.id, x, y });
+          if (!result.ok) {
+            showMessage(result.message || t("revealFailed"));
+          }
+        });
+
         button.addEventListener("contextmenu", async (event) => {
           event.preventDefault();
           hideFlagGesture();
@@ -621,6 +644,19 @@
   socket.on("disconnect", () => {
     connectionState.textContent = t("disconnected");
     hideFlagGesture();
+  });
+
+  socket.on("connect_error", (error) => {
+    hideFlagGesture();
+    if (isAuthErrorMessage(error?.message)) {
+      clearAuthSession();
+      showMessage(error.message);
+      window.location.href = "/";
+      return;
+    }
+
+    connectionState.textContent = t("disconnected");
+    showMessage(error?.message || t("joinFailed"));
   });
 
   socket.on("session", (session) => {

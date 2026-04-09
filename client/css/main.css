@@ -74,6 +74,10 @@ h1 {
   backdrop-filter: blur(14px);
 }
 
+.hidden {
+  display: none;
+}
+
 .panel-header {
   display: flex;
   align-items: center;
@@ -100,6 +104,40 @@ h1 {
 .field span {
   font-size: 14px;
   color: var(--muted);
+}
+
+.helper-copy {
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.auth-grid,
+.account-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.account-summary {
+  margin-bottom: 16px;
+}
+
+.summary-label {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.summary-value {
+  margin-top: 8px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 input,

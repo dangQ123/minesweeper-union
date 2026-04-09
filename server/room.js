@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const {
   GAME_STATUS,
   clampConfig,
+  chordReveal,
   createGameState,
   revealAllMines,
   revealCell,
@@ -216,6 +217,51 @@ class RoomManager {
     }
 
     const result = revealCell(room.game, x, y, player);
+    if (!result.ok) {
+      return result;
+    }
+
+    if (Array.isArray(result.revealed)) {
+      player.stats.revealed += result.revealed.length;
+    }
+
+    if (result.gameOver || result.victory) {
+      room.status = GAME_STATUS.FINISHED;
+      room.game.status = GAME_STATUS.FINISHED;
+      revealAllMines(room.game);
+    } else if (room.config.mode === "competitive") {
+      const activePlayers = room.players.filter((item) => !item.eliminated);
+      if (activePlayers.length === 1 && room.players.length > 1) {
+        room.status = GAME_STATUS.FINISHED;
+        room.game.status = GAME_STATUS.FINISHED;
+        room.game.endTime = Date.now();
+        room.game.winnerId = activePlayers[0].id;
+        revealAllMines(room.game);
+        result.victory = true;
+      } else if (activePlayers.length === 0) {
+        room.status = GAME_STATUS.FINISHED;
+        room.game.status = GAME_STATUS.FINISHED;
+        room.game.endTime = Date.now();
+        revealAllMines(room.game);
+        result.gameOver = true;
+      }
+    }
+
+    return { ok: true, room, result };
+  }
+
+  chord(roomId, playerId, x, y) {
+    const room = this.rooms.get(roomId);
+    if (!room) {
+      return { ok: false, message: "鎴块棿涓嶅瓨鍦?" };
+    }
+
+    const player = room.players.find((item) => item.id === playerId);
+    if (!player) {
+      return { ok: false, message: "鐜╁涓嶅瓨鍦?" };
+    }
+
+    const result = chordReveal(room.game, x, y, player);
     if (!result.ok) {
       return result;
     }
