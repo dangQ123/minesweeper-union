@@ -1,0 +1,14 @@
+{
+  "name": "minesweeper-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Realtime multiplayer minesweeper game",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}
