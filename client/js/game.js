@@ -3,18 +3,122 @@
   const socket = createSocket();
   const params = new URLSearchParams(window.location.search);
   const requestedRoomId = params.get("room") || localStorage.getItem(STORAGE_KEYS.currentRoomId);
+  const LANGUAGE_KEY = "ms-room-lang";
   const LONG_PRESS_MS = 420;
   const PRE_ACTIVATION_MOVE_PX = 14;
   const FLAG_TARGET_RADIUS = 34;
 
+  const translations = {
+    zh: {
+      pageTitle: "联机扫雷房间",
+      backToLobby: "返回大厅",
+      connecting: "连接中",
+      connected: "已连接",
+      disconnected: "连接断开",
+      roomFallback: "房间",
+      waitingStatus: "等待房主开始",
+      competitiveStatus: "竞速模式进行中，踩雷将个人出局。",
+      cooperativeStatus: "协作模式进行中，踩雷将导致全队失败。",
+      finishedWithWinner: "{name} 赢得了本局。",
+      finishedNoWinner: "本局已结束。",
+      selfEliminated: " 你已出局，等待房间结束。",
+      cooperativeFailed: " 协作挑战失败。",
+      copyRoomLink: "复制房间链接",
+      linkCopied: "链接已复制",
+      ready: "准备",
+      cancelReady: "取消准备",
+      startGame: "开始游戏",
+      restart: "再来一局",
+      leaveRoom: "退出房间",
+      remainingFlags: "剩余旗子",
+      revealedProgress: "已翻安全格",
+      timer: "计时",
+      players: "玩家列表",
+      you: "你",
+      host: "房主",
+      online: "在线",
+      offline: "离线",
+      out: "已出局",
+      notReady: "未准备",
+      flags: "插旗",
+      revealed: "翻开",
+      roomMeta: "{width} x {height} / {mines} 雷 / {mode}",
+      competitiveMode: "竞速模式",
+      cooperativeMode: "协作模式",
+      copyFailed: "复制房间链接失败",
+      revealFailed: "翻格失败",
+      flagFailed: "插旗失败",
+      readyFailed: "更新准备状态失败",
+      startFailed: "开始游戏失败",
+      restartFailed: "重新开始失败",
+      joinFailed: "无法加入房间",
+      roomTimeout: "房间 5 分钟未开始，已自动销毁。",
+      roomClosed: "房间已关闭。",
+      langToggle: "English",
+    },
+    en: {
+      pageTitle: "Minesweeper Room",
+      backToLobby: "Back to Lobby",
+      connecting: "Connecting",
+      connected: "Connected",
+      disconnected: "Disconnected",
+      roomFallback: "Room",
+      waitingStatus: "Waiting for host to start",
+      competitiveStatus: "Competitive mode in progress. Hitting a mine knocks you out.",
+      cooperativeStatus: "Co-op mode in progress. One mine ends the run for everyone.",
+      finishedWithWinner: "{name} won the game.",
+      finishedNoWinner: "Game finished.",
+      selfEliminated: " You are out, waiting for the room to finish.",
+      cooperativeFailed: " The co-op run failed.",
+      copyRoomLink: "Copy Room Link",
+      linkCopied: "Link Copied",
+      ready: "Ready",
+      cancelReady: "Cancel Ready",
+      startGame: "Start Game",
+      restart: "Restart",
+      leaveRoom: "Leave Room",
+      remainingFlags: "Remaining Flags",
+      revealedProgress: "Safe Cells Revealed",
+      timer: "Timer",
+      players: "Players",
+      you: "You",
+      host: "Host",
+      online: "Online",
+      offline: "Offline",
+      out: "Out",
+      notReady: "Not ready",
+      flags: "Flags",
+      revealed: "Revealed",
+      roomMeta: "{width} x {height} / {mines} mines / {mode}",
+      competitiveMode: "competitive",
+      cooperativeMode: "cooperative",
+      copyFailed: "Failed to copy room link",
+      revealFailed: "Failed to reveal cell",
+      flagFailed: "Failed to place flag",
+      readyFailed: "Failed to update ready state",
+      startFailed: "Failed to start game",
+      restartFailed: "Failed to restart game",
+      joinFailed: "Unable to join room",
+      roomTimeout: "Room expired after 5 minutes without starting.",
+      roomClosed: "Room closed.",
+      langToggle: "中文",
+    },
+  };
+
   const roomTitle = document.getElementById("roomTitle");
   const roomMeta = document.getElementById("roomMeta");
   const gameStatus = document.getElementById("gameStatus");
+  const remainingFlagsLabel = document.getElementById("remainingFlagsLabel");
   const remainingFlags = document.getElementById("remainingFlags");
+  const revealedProgressLabel = document.getElementById("revealedProgressLabel");
   const revealedProgress = document.getElementById("revealedProgress");
+  const elapsedTimeLabel = document.getElementById("elapsedTimeLabel");
   const elapsedTime = document.getElementById("elapsedTime");
+  const playersHeading = document.getElementById("playersHeading");
   const playerList = document.getElementById("playerList");
   const board = document.getElementById("board");
+  const backLink = document.getElementById("backLink");
+  const langToggleButton = document.getElementById("langToggleButton");
   const copyLinkButton = document.getElementById("copyLinkButton");
   const readyButton = document.getElementById("readyButton");
   const startButton = document.getElementById("startButton");
@@ -28,9 +132,15 @@
   let timerId = null;
   let suppressReveal = null;
   let flagIntent = null;
+  let currentLanguage = localStorage.getItem(LANGUAGE_KEY) === "en" ? "en" : "zh";
 
   if (!requestedRoomId) {
     window.location.href = "/";
+  }
+
+  function t(key, params = {}) {
+    const template = translations[currentLanguage][key] || translations.zh[key] || key;
+    return template.replace(/\{(\w+)\}/g, (_, token) => `${params[token] ?? ""}`);
   }
 
   function showMessage(message) {
@@ -83,28 +193,45 @@
     document.body.removeChild(input);
   }
 
-  function setCopyButtonLabel(label) {
-    copyLinkButton.textContent = label;
+  function getConnectionStatusKey() {
+    return socket.connected ? "connected" : "connecting";
+  }
+
+  function setCopyButtonLabel(copied = false) {
+    copyLinkButton.textContent = copied ? t("linkCopied") : t("copyRoomLink");
+  }
+
+  function updateStaticTexts() {
+    document.title = t("pageTitle");
+    document.documentElement.lang = currentLanguage === "zh" ? "zh-CN" : "en";
+    backLink.textContent = t("backToLobby");
+    connectionState.textContent = t(getConnectionStatusKey());
+    remainingFlagsLabel.textContent = t("remainingFlags");
+    revealedProgressLabel.textContent = t("revealedProgress");
+    elapsedTimeLabel.textContent = t("timer");
+    playersHeading.textContent = t("players");
+    startButton.textContent = t("startGame");
+    restartButton.textContent = t("restart");
+    leaveButton.textContent = t("leaveRoom");
+    langToggleButton.textContent = t("langToggle");
+    setCopyButtonLabel(false);
   }
 
   function updateStatus(room) {
     const self = getPlayer(room.selfId);
     const winner = getPlayer(room.game.winnerId);
-    let text = "Waiting for host to start";
+    let text = t("waitingStatus");
 
     if (room.status === "playing") {
-      text =
-        room.config.mode === "competitive"
-          ? "Competitive mode in progress. Hitting a mine knocks you out."
-          : "Co-op mode in progress. One mine ends the run for everyone.";
+      text = room.config.mode === "competitive" ? t("competitiveStatus") : t("cooperativeStatus");
     } else if (room.status === "finished") {
-      text = winner ? `${winner.name} won the game.` : "Game finished.";
+      text = winner ? t("finishedWithWinner", { name: winner.name }) : t("finishedNoWinner");
     }
 
     if (self?.eliminated && room.status === "playing") {
-      text += " You are out, waiting for the room to finish.";
+      text += t("selfEliminated");
     } else if (room.status === "finished" && room.config.mode === "cooperative" && !room.game.winnerId) {
-      text += " The co-op run failed.";
+      text += t("cooperativeFailed");
     }
 
     gameStatus.textContent = text;
@@ -115,14 +242,14 @@
     room.players.forEach((player) => {
       const item = document.createElement("article");
       item.className = "player-item";
-      const status = player.eliminated ? "Out" : player.ready ? "Ready" : "Not ready";
+      const readyStatus = player.eliminated ? t("out") : player.ready ? t("ready") : t("notReady");
       item.innerHTML = `
-        <strong>${player.name}${player.id === room.selfId ? " (You)" : ""}${player.isHost ? " · Host" : ""}</strong>
+        <strong>${player.name}${player.id === room.selfId ? ` (${t("you")})` : ""}${player.isHost ? ` · ${t("host")}` : ""}</strong>
         <span>
-          ${player.connected ? "Online" : "Offline"} ·
-          ${status} ·
-          Revealed ${player.stats.revealed} ·
-          Flags ${player.stats.flagsPlaced}
+          ${player.connected ? t("online") : t("offline")} ·
+          ${readyStatus} ·
+          ${t("revealed")} ${player.stats.revealed} ·
+          ${t("flags")} ${player.stats.flagsPlaced}
         </span>
       `;
       playerList.appendChild(item);
@@ -253,7 +380,7 @@
     });
 
     if (!result.ok) {
-      showMessage(result.message || "Failed to place flag");
+      showMessage(t("flagFailed"));
     }
   }
 
@@ -324,7 +451,7 @@
 
           const result = await withAck("reveal_cell", { roomId: room.id, x, y });
           if (!result.ok) {
-            showMessage(result.message || "Failed to reveal cell");
+            showMessage(t("revealFailed"));
           }
         });
 
@@ -333,7 +460,7 @@
           hideFlagGesture();
           const result = await withAck("toggle_flag", { roomId: room.id, x, y });
           if (!result.ok) {
-            showMessage(result.message || "Failed to place flag");
+            showMessage(t("flagFailed"));
           }
         });
 
@@ -353,7 +480,7 @@
 
     copyLinkButton.disabled = !room.id;
     readyButton.disabled = !self || !isWaiting;
-    readyButton.textContent = self?.ready ? "Cancel Ready" : "Ready";
+    readyButton.textContent = self?.ready ? t("cancelReady") : t("ready");
     startButton.disabled = !isHost || !isWaiting;
     restartButton.disabled = !isHost || room.status !== "finished";
   }
@@ -372,10 +499,13 @@
 
   function renderRoom(room) {
     roomState = room;
-    roomTitle.textContent = room.name;
-    roomMeta.textContent = `${room.config.width} x ${room.config.height} / ${room.config.mines} mines / ${
-      room.config.mode === "competitive" ? "competitive" : "cooperative"
-    }`;
+    roomTitle.textContent = room.name || t("roomFallback");
+    roomMeta.textContent = t("roomMeta", {
+      width: room.config.width,
+      height: room.config.height,
+      mines: room.config.mines,
+      mode: room.config.mode === "competitive" ? t("competitiveMode") : t("cooperativeMode"),
+    });
     remainingFlags.textContent = String(room.game.remainingFlags);
     revealedProgress.textContent = `${room.game.revealedSafeCells} / ${room.game.safeCellsTotal}`;
     updateStatus(room);
@@ -383,8 +513,21 @@
     renderBoard(room);
     updateButtons(room);
     syncTimer(room);
-    setCopyButtonLabel("Copy Room Link");
+    setCopyButtonLabel(false);
   }
+
+  function applyLanguage() {
+    localStorage.setItem(LANGUAGE_KEY, currentLanguage);
+    updateStaticTexts();
+    if (roomState) {
+      renderRoom(roomState);
+    }
+  }
+
+  langToggleButton.addEventListener("click", () => {
+    currentLanguage = currentLanguage === "zh" ? "en" : "zh";
+    applyLanguage();
+  });
 
   copyLinkButton.addEventListener("click", async () => {
     if (!roomState) {
@@ -393,14 +536,14 @@
 
     try {
       await writeClipboard(getRoomLink(roomState.id));
-      setCopyButtonLabel("Link Copied");
+      setCopyButtonLabel(true);
       window.setTimeout(() => {
         if (roomState) {
-          setCopyButtonLabel("Copy Room Link");
+          setCopyButtonLabel(false);
         }
       }, 1800);
     } catch (error) {
-      showMessage("Failed to copy room link");
+      showMessage(t("copyFailed"));
     }
   });
 
@@ -412,7 +555,7 @@
     const self = getPlayer(roomState.selfId);
     const result = await withAck("player_ready", { roomId: roomState.id, ready: !self.ready });
     if (!result.ok) {
-      showMessage(result.message || "Failed to update ready state");
+      showMessage(t("readyFailed"));
     }
   });
 
@@ -423,7 +566,7 @@
 
     const result = await withAck("start_game", { roomId: roomState.id });
     if (!result.ok) {
-      showMessage(result.message || "Failed to start game");
+      showMessage(t("startFailed"));
     }
   });
 
@@ -434,7 +577,7 @@
 
     const result = await withAck("restart_game", { roomId: roomState.id });
     if (!result.ok) {
-      showMessage(result.message || "Failed to restart game");
+      showMessage(t("restartFailed"));
     }
   });
 
@@ -451,7 +594,7 @@
   document.addEventListener("scroll", hideFlagGesture, true);
 
   socket.on("connect", async () => {
-    connectionState.textContent = "Connected";
+    connectionState.textContent = t("connected");
     const roomId = requestedRoomId || localStorage.getItem(STORAGE_KEYS.currentRoomId);
     if (!roomId) {
       window.location.href = "/";
@@ -469,14 +612,14 @@
           return;
         }
 
-        showMessage(result.message || "Unable to join room");
+        showMessage(t("joinFailed"));
         window.location.href = "/";
       }, 250);
     }
   });
 
   socket.on("disconnect", () => {
-    connectionState.textContent = "Disconnected";
+    connectionState.textContent = t("disconnected");
     hideFlagGesture();
   });
 
@@ -496,7 +639,9 @@
 
     hideFlagGesture();
     localStorage.removeItem(STORAGE_KEYS.currentRoomId);
-    showMessage(reason === "timeout" ? "Room expired after 5 minutes without starting." : "Room closed.");
+    showMessage(reason === "timeout" ? t("roomTimeout") : t("roomClosed"));
     window.location.href = "/";
   });
+
+  applyLanguage();
 })();

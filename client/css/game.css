@@ -65,6 +65,12 @@ body {
   gap: 12px;
 }
 
+.topline-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .back-link {
   color: var(--accent);
   text-decoration: none;
@@ -116,6 +122,14 @@ button {
   padding: 11px 16px;
   font: inherit;
   transition: transform 0.16s ease, opacity 0.16s ease;
+}
+
+.lang-toggle {
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(31, 41, 55, 0.06);
+  color: var(--text);
+  font-size: 13px;
 }
 
 button:hover {

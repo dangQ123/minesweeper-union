@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Minesweeper Room</title>
+    <title>联机扫雷房间</title>
     <link rel="stylesheet" href="/css/game.css" />
   </head>
   <body>
@@ -11,41 +11,44 @@
       <section class="sidebar">
         <div class="card">
           <div class="topline">
-            <a class="back-link" href="/">Back to Lobby</a>
-            <span id="connectionState" class="badge">Connecting</span>
+            <a id="backLink" class="back-link" href="/">返回大厅</a>
+            <div class="topline-actions">
+              <button id="langToggleButton" class="lang-toggle" type="button">English</button>
+              <span id="connectionState" class="badge">连接中</span>
+            </div>
           </div>
-          <h1 id="roomTitle">Room</h1>
+          <h1 id="roomTitle">房间</h1>
           <p id="roomMeta" class="muted"></p>
-          <p id="gameStatus" class="status-copy">Waiting for host to start</p>
+          <p id="gameStatus" class="status-copy">等待房主开始</p>
         </div>
 
         <div class="card">
           <div class="actions">
-            <button id="copyLinkButton" class="ghost-button" type="button">Copy Room Link</button>
-            <button id="readyButton" class="primary-button" type="button">Ready</button>
-            <button id="startButton" class="ghost-button" type="button">Start Game</button>
-            <button id="restartButton" class="ghost-button" type="button">Restart</button>
-            <button id="leaveButton" class="ghost-button" type="button">Leave Room</button>
+            <button id="copyLinkButton" class="ghost-button" type="button">复制房间链接</button>
+            <button id="readyButton" class="primary-button" type="button">准备</button>
+            <button id="startButton" class="ghost-button" type="button">开始游戏</button>
+            <button id="restartButton" class="ghost-button" type="button">再来一局</button>
+            <button id="leaveButton" class="ghost-button" type="button">退出房间</button>
           </div>
         </div>
 
         <div class="card">
           <div class="stat-row">
-            <span>Remaining Flags</span>
+            <span id="remainingFlagsLabel">剩余旗子</span>
             <strong id="remainingFlags">0</strong>
           </div>
           <div class="stat-row">
-            <span>Safe Cells Revealed</span>
+            <span id="revealedProgressLabel">已翻安全格</span>
             <strong id="revealedProgress">0 / 0</strong>
           </div>
           <div class="stat-row">
-            <span>Timer</span>
+            <span id="elapsedTimeLabel">计时</span>
             <strong id="elapsedTime">00:00</strong>
           </div>
         </div>
 
         <div class="card">
-          <h2>Players</h2>
+          <h2 id="playersHeading">玩家列表</h2>
           <div id="playerList" class="player-list"></div>
         </div>
       </section>
