@@ -14,6 +14,7 @@
   const logoutButton = document.getElementById("logoutButton");
   const currentUsername = document.getElementById("currentUsername");
   const loginExpiry = document.getElementById("loginExpiry");
+  const appVersion = document.getElementById("appVersion");
   const roomNameInput = document.getElementById("roomName");
   const difficultyInput = document.getElementById("difficulty");
   const widthInput = document.getElementById("width");
@@ -45,6 +46,18 @@
 
   function showMessage(message) {
     window.alert(message);
+  }
+
+  async function loadAppVersion() {
+    try {
+      const response = await fetch("/api/app-meta");
+      const result = await response.json();
+      if (result?.ok && result.version) {
+        appVersion.textContent = `版本：${result.version}`;
+      }
+    } catch (error) {
+      appVersion.textContent = "版本：--";
+    }
   }
 
   function setAuthVisible(isLoggedIn) {
@@ -356,5 +369,6 @@
   syncDifficultyFields();
   resetLobby();
   currentUsername.textContent = getAuthUser() || "-";
+  loadAppVersion();
   loadCurrentUser();
 })();

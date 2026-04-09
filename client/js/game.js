@@ -127,6 +127,7 @@
   const connectionState = document.getElementById("connectionState");
   const flagGesture = document.getElementById("flagGesture");
   const flagGestureTarget = document.getElementById("flagGestureTarget");
+  const appVersion = document.getElementById("appVersion");
 
   let roomState = null;
   let timerId = null;
@@ -154,6 +155,19 @@
 
   function showMessage(message) {
     window.alert(message);
+  }
+
+  async function loadAppVersion() {
+    try {
+      const response = await fetch("/api/app-meta");
+      const result = await response.json();
+      if (result?.ok && result.version) {
+        appVersion.textContent =
+          currentLanguage === "zh" ? `版本：${result.version}` : `Version: ${result.version}`;
+      }
+    } catch (error) {
+      appVersion.textContent = currentLanguage === "zh" ? "版本：--" : "Version: --";
+    }
   }
 
   function withAck(event, payload) {
@@ -224,6 +238,11 @@
     leaveButton.textContent = t("leaveRoom");
     langToggleButton.textContent = t("langToggle");
     setCopyButtonLabel(false);
+    if (!appVersion.textContent || appVersion.textContent.endsWith("--")) {
+      appVersion.textContent = currentLanguage === "zh" ? "版本：--" : "Version: --";
+    } else {
+      appVersion.textContent = appVersion.textContent.replace(/^版本：|^Version: /, currentLanguage === "zh" ? "版本：" : "Version: ");
+    }
   }
 
   function updateStatus(room) {
@@ -685,4 +704,5 @@
   });
 
   applyLanguage();
+  loadAppVersion();
 })();
