@@ -15,11 +15,20 @@ function createId(prefix) {
 }
 
 const ROOM_WAIT_TIMEOUT_MS = 5 * 60 * 1000;
+const ROOM_FINISHED_RETENTION_MS = 5 * 60 * 1000;
 
 class RoomManager {
   constructor() {
     this.rooms = new Map();
     this.playerRoomIndex = new Map();
+  }
+
+  markRoomFinished(room) {
+    room.status = GAME_STATUS.FINISHED;
+    room.game.status = GAME_STATUS.FINISHED;
+    room.game.endTime ||= Date.now();
+    room.waitingStartedAt = null;
+    room.finishedAt = room.game.endTime;
   }
 
   listRooms() {
@@ -47,6 +56,7 @@ class RoomManager {
       game: createGameState(normalizedConfig),
       createdAt: Date.now(),
       waitingStartedAt: Date.now(),
+      finishedAt: null,
     };
 
     this.rooms.set(roomId, room);
@@ -176,6 +186,7 @@ class RoomManager {
     room.game = createGameState(room.config);
     room.game.status = GAME_STATUS.PLAYING;
     room.waitingStartedAt = null;
+    room.finishedAt = null;
     room.players = room.players.map((item) => ({
       ...item,
       eliminated: false,
@@ -197,6 +208,7 @@ class RoomManager {
     room.status = GAME_STATUS.WAITING;
     room.game = createGameState(room.config);
     room.waitingStartedAt = Date.now();
+    room.finishedAt = null;
     room.players.forEach((player) => {
       player.ready = player.id === room.hostId;
       player.eliminated = false;
@@ -226,22 +238,19 @@ class RoomManager {
     }
 
     if (result.gameOver || result.victory) {
-      room.status = GAME_STATUS.FINISHED;
-      room.game.status = GAME_STATUS.FINISHED;
+      this.markRoomFinished(room);
       revealAllMines(room.game);
     } else if (room.config.mode === "competitive") {
       const activePlayers = room.players.filter((item) => !item.eliminated);
       if (activePlayers.length === 1 && room.players.length > 1) {
-        room.status = GAME_STATUS.FINISHED;
-        room.game.status = GAME_STATUS.FINISHED;
         room.game.endTime = Date.now();
         room.game.winnerId = activePlayers[0].id;
+        this.markRoomFinished(room);
         revealAllMines(room.game);
         result.victory = true;
       } else if (activePlayers.length === 0) {
-        room.status = GAME_STATUS.FINISHED;
-        room.game.status = GAME_STATUS.FINISHED;
         room.game.endTime = Date.now();
+        this.markRoomFinished(room);
         revealAllMines(room.game);
         result.gameOver = true;
       }
@@ -271,22 +280,19 @@ class RoomManager {
     }
 
     if (result.gameOver || result.victory) {
-      room.status = GAME_STATUS.FINISHED;
-      room.game.status = GAME_STATUS.FINISHED;
+      this.markRoomFinished(room);
       revealAllMines(room.game);
     } else if (room.config.mode === "competitive") {
       const activePlayers = room.players.filter((item) => !item.eliminated);
       if (activePlayers.length === 1 && room.players.length > 1) {
-        room.status = GAME_STATUS.FINISHED;
-        room.game.status = GAME_STATUS.FINISHED;
         room.game.endTime = Date.now();
         room.game.winnerId = activePlayers[0].id;
+        this.markRoomFinished(room);
         revealAllMines(room.game);
         result.victory = true;
       } else if (activePlayers.length === 0) {
-        room.status = GAME_STATUS.FINISHED;
-        room.game.status = GAME_STATUS.FINISHED;
         room.game.endTime = Date.now();
+        this.markRoomFinished(room);
         revealAllMines(room.game);
         result.gameOver = true;
       }
@@ -333,11 +339,15 @@ class RoomManager {
     const expiredRooms = [];
 
     for (const room of this.rooms.values()) {
-      if (room.status !== GAME_STATUS.WAITING || !room.waitingStartedAt) {
-        continue;
-      }
-
-      if (now - room.waitingStartedAt < ROOM_WAIT_TIMEOUT_MS) {
+      if (room.status === GAME_STATUS.WAITING && room.waitingStartedAt) {
+        if (now - room.waitingStartedAt < ROOM_WAIT_TIMEOUT_MS) {
+          continue;
+        }
+      } else if (room.status === GAME_STATUS.FINISHED && room.finishedAt) {
+        if (now - room.finishedAt < ROOM_FINISHED_RETENTION_MS) {
+          continue;
+        }
+      } else {
         continue;
       }
 

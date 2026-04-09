@@ -1,6 +1,6 @@
 {
   "name": "minesweeper-online",
-  "version": "1.0.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Realtime multiplayer minesweeper game",
   "main": "server/index.js",

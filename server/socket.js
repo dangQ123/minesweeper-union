@@ -13,7 +13,7 @@ function attachSocket(io, authManager) {
         if (player.socketId) {
           io.to(player.socketId).emit("room_closed", {
             roomId: room.id,
-            reason: "timeout",
+            reason: room.status === "finished" ? "finished_timeout" : "timeout",
           });
         }
       }

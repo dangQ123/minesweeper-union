@@ -53,6 +53,7 @@
       restartFailed: "重新开始失败",
       joinFailed: "无法加入房间",
       roomTimeout: "房间 5 分钟未开始，已自动销毁。",
+      finishedRoomTimeout: "对局结束后保留了 5 分钟，房间现已自动销毁。",
       roomClosed: "房间已关闭。",
       langToggle: "English",
     },
@@ -100,6 +101,7 @@
       restartFailed: "Failed to restart game",
       joinFailed: "Unable to join room",
       roomTimeout: "Room expired after 5 minutes without starting.",
+      finishedRoomTimeout: "Room auto-closed 5 minutes after the game ended.",
       roomClosed: "Room closed.",
       langToggle: "中文",
     },
@@ -699,7 +701,13 @@
 
     hideFlagGesture();
     localStorage.removeItem(STORAGE_KEYS.currentRoomId);
-    showMessage(reason === "timeout" ? t("roomTimeout") : t("roomClosed"));
+    showMessage(
+      reason === "timeout"
+        ? t("roomTimeout")
+        : reason === "finished_timeout"
+          ? t("finishedRoomTimeout")
+          : t("roomClosed"),
+    );
     window.location.href = "/";
   });
 
