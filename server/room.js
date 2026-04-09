@@ -13,6 +13,8 @@ function createId(prefix) {
   return `${prefix}_${crypto.randomBytes(3).toString("hex")}`;
 }
 
+const ROOM_WAIT_TIMEOUT_MS = 5 * 60 * 1000;
+
 class RoomManager {
   constructor() {
     this.rooms = new Map();
@@ -43,6 +45,7 @@ class RoomManager {
       config: normalizedConfig,
       game: createGameState(normalizedConfig),
       createdAt: Date.now(),
+      waitingStartedAt: Date.now(),
     };
 
     this.rooms.set(roomId, room);
@@ -171,6 +174,7 @@ class RoomManager {
     room.status = GAME_STATUS.PLAYING;
     room.game = createGameState(room.config);
     room.game.status = GAME_STATUS.PLAYING;
+    room.waitingStartedAt = null;
     room.players = room.players.map((item) => ({
       ...item,
       eliminated: false,
@@ -191,6 +195,7 @@ class RoomManager {
 
     room.status = GAME_STATUS.WAITING;
     room.game = createGameState(room.config);
+    room.waitingStartedAt = Date.now();
     room.players.forEach((player) => {
       player.ready = player.id === room.hostId;
       player.eliminated = false;
@@ -262,6 +267,41 @@ class RoomManager {
 
     player.stats.flagsPlaced += result.flagged ? 1 : -1;
     return { ok: true, room, result };
+  }
+
+  destroyRoom(roomId) {
+    const room = this.rooms.get(roomId);
+    if (!room) {
+      return null;
+    }
+
+    for (const player of room.players) {
+      this.playerRoomIndex.delete(player.id);
+    }
+
+    this.rooms.delete(roomId);
+    return room;
+  }
+
+  cleanupExpiredRooms(now = Date.now()) {
+    const expiredRooms = [];
+
+    for (const room of this.rooms.values()) {
+      if (room.status !== GAME_STATUS.WAITING || !room.waitingStartedAt) {
+        continue;
+      }
+
+      if (now - room.waitingStartedAt < ROOM_WAIT_TIMEOUT_MS) {
+        continue;
+      }
+
+      const expiredRoom = this.destroyRoom(room.id);
+      if (expiredRoom) {
+        expiredRooms.push(expiredRoom);
+      }
+    }
+
+    return expiredRooms;
   }
 
   toRoomSummary(room) {

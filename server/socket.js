@@ -2,6 +2,27 @@ const { RoomManager, createId } = require("./room");
 
 function attachSocket(io) {
   const rooms = new RoomManager();
+  const cleanupTimer = setInterval(() => {
+    const expiredRooms = rooms.cleanupExpiredRooms();
+    if (!expiredRooms.length) {
+      return;
+    }
+
+    expiredRooms.forEach((room) => {
+      for (const player of room.players) {
+        if (player.socketId) {
+          io.to(player.socketId).emit("room_closed", {
+            roomId: room.id,
+            reason: "timeout",
+          });
+        }
+      }
+    });
+
+    sendRoomList();
+  }, 30 * 1000);
+
+  cleanupTimer.unref?.();
 
   function sendRoomList() {
     io.emit("room_list", rooms.listRooms());

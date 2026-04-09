@@ -3,6 +3,9 @@
   const socket = createSocket();
   const params = new URLSearchParams(window.location.search);
   const requestedRoomId = params.get("room") || localStorage.getItem(STORAGE_KEYS.currentRoomId);
+  const LONG_PRESS_MS = 420;
+  const PRE_ACTIVATION_MOVE_PX = 14;
+  const FLAG_TARGET_RADIUS = 34;
 
   const roomTitle = document.getElementById("roomTitle");
   const roomMeta = document.getElementById("roomMeta");
@@ -12,14 +15,19 @@
   const elapsedTime = document.getElementById("elapsedTime");
   const playerList = document.getElementById("playerList");
   const board = document.getElementById("board");
+  const copyLinkButton = document.getElementById("copyLinkButton");
   const readyButton = document.getElementById("readyButton");
   const startButton = document.getElementById("startButton");
   const restartButton = document.getElementById("restartButton");
   const leaveButton = document.getElementById("leaveButton");
   const connectionState = document.getElementById("connectionState");
+  const flagGesture = document.getElementById("flagGesture");
+  const flagGestureTarget = document.getElementById("flagGestureTarget");
 
   let roomState = null;
   let timerId = null;
+  let suppressReveal = null;
+  let flagIntent = null;
 
   if (!requestedRoomId) {
     window.location.href = "/";
@@ -49,32 +57,57 @@
   }
 
   function getPlayer(playerId) {
-    return roomState?.players.find((player) => player.id === playerId);
+    return roomState?.players.find((player) => player.id === playerId) || null;
+  }
+
+  function getRoomLink(roomId) {
+    const url = new URL("/game.html", window.location.origin);
+    url.searchParams.set("room", roomId);
+    return url.toString();
+  }
+
+  async function writeClipboard(text) {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+
+    const input = document.createElement("textarea");
+    input.value = text;
+    input.setAttribute("readonly", "readonly");
+    input.style.position = "fixed";
+    input.style.opacity = "0";
+    document.body.appendChild(input);
+    input.select();
+    document.execCommand("copy");
+    document.body.removeChild(input);
+  }
+
+  function setCopyButtonLabel(label) {
+    copyLinkButton.textContent = label;
   }
 
   function updateStatus(room) {
     const self = getPlayer(room.selfId);
     const winner = getPlayer(room.game.winnerId);
-    const base =
-      room.status === "waiting"
-        ? "等待房主开始。"
-        : room.status === "playing"
-          ? room.config.mode === "competitive"
-            ? "竞速模式进行中，踩雷将个人出局。"
-            : "协作模式进行中，踩雷将导致全队失败。"
-          : room.game.winnerId
-            ? `游戏结束，${winner?.name || "玩家"} 获胜。`
-            : "游戏结束。";
+    let text = "Waiting for host to start";
 
-    let suffix = "";
+    if (room.status === "playing") {
+      text =
+        room.config.mode === "competitive"
+          ? "Competitive mode in progress. Hitting a mine knocks you out."
+          : "Co-op mode in progress. One mine ends the run for everyone.";
+    } else if (room.status === "finished") {
+      text = winner ? `${winner.name} won the game.` : "Game finished.";
+    }
+
     if (self?.eliminated && room.status === "playing") {
-      suffix = " 你已出局，等待其他玩家结束本局。";
-    }
-    if (room.status === "finished" && room.config.mode === "cooperative" && !room.game.winnerId) {
-      suffix = " 协作挑战失败。";
+      text += " You are out, waiting for the room to finish.";
+    } else if (room.status === "finished" && room.config.mode === "cooperative" && !room.game.winnerId) {
+      text += " The co-op run failed.";
     }
 
-    gameStatus.textContent = base + suffix;
+    gameStatus.textContent = text;
   }
 
   function renderPlayers(room) {
@@ -82,12 +115,14 @@
     room.players.forEach((player) => {
       const item = document.createElement("article");
       item.className = "player-item";
+      const status = player.eliminated ? "Out" : player.ready ? "Ready" : "Not ready";
       item.innerHTML = `
-        <strong>${player.name}${player.id === room.selfId ? "（你）" : ""}${player.isHost ? " · 房主" : ""}</strong>
+        <strong>${player.name}${player.id === room.selfId ? " (You)" : ""}${player.isHost ? " · Host" : ""}</strong>
         <span>
-          ${player.connected ? "在线" : "离线"} ·
-          ${player.eliminated ? "已出局" : player.ready ? "已准备" : "未准备"} ·
-          翻开 ${player.stats.revealed} 格 · 插旗 ${player.stats.flagsPlaced}
+          ${player.connected ? "Online" : "Offline"} ·
+          ${status} ·
+          Revealed ${player.stats.revealed} ·
+          Flags ${player.stats.flagsPlaced}
         </span>
       `;
       playerList.appendChild(item);
@@ -99,15 +134,151 @@
       return "X";
     }
     if (cell.flagged && !cell.revealed) {
-      return "⚑";
+      return "F";
     }
     if (cell.isMine) {
-      return "✹";
+      return "*";
     }
     if (cell.revealed && cell.adjacentMines > 0) {
       return String(cell.adjacentMines);
     }
     return "";
+  }
+
+  function isSuppressedCell(x, y) {
+    return Boolean(
+      suppressReveal &&
+        suppressReveal.x === x &&
+        suppressReveal.y === y &&
+        suppressReveal.expiresAt > Date.now(),
+    );
+  }
+
+  function consumeSuppressedCell(x, y) {
+    if (!isSuppressedCell(x, y)) {
+      return false;
+    }
+
+    suppressReveal = null;
+    return true;
+  }
+
+  function hideFlagGesture() {
+    if (flagIntent?.timerId) {
+      window.clearTimeout(flagIntent.timerId);
+    }
+
+    flagIntent = null;
+    flagGesture.classList.remove("visible");
+    flagGestureTarget.classList.remove("active");
+    flagGestureTarget.style.left = "";
+    flagGestureTarget.style.top = "";
+  }
+
+  function positionFlagGesture(button) {
+    const rect = button.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top - 28;
+    flagGestureTarget.style.left = `${centerX}px`;
+    flagGestureTarget.style.top = `${centerY}px`;
+    return { x: centerX, y: centerY };
+  }
+
+  function updateFlagGestureHover(clientX, clientY) {
+    if (!flagIntent?.active) {
+      return false;
+    }
+
+    const dx = clientX - flagIntent.targetCenter.x;
+    const dy = clientY - flagIntent.targetCenter.y;
+    const isHovering = Math.hypot(dx, dy) <= FLAG_TARGET_RADIUS;
+    flagIntent.isHoveringTarget = isHovering;
+    flagGestureTarget.classList.toggle("active", isHovering);
+    return isHovering;
+  }
+
+  function startFlagIntent(event, button, roomId, x, y) {
+    if (event.button !== 0 || !roomState || roomState.status !== "playing") {
+      return;
+    }
+
+    hideFlagGesture();
+    flagIntent = {
+      pointerId: event.pointerId,
+      roomId,
+      x,
+      y,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      isHoveringTarget: false,
+      timerId: window.setTimeout(() => {
+        if (!flagIntent || flagIntent.pointerId !== event.pointerId) {
+          return;
+        }
+
+        flagIntent.active = true;
+        flagIntent.targetCenter = positionFlagGesture(button);
+        flagGesture.classList.add("visible");
+        updateFlagGestureHover(flagIntent.startX, flagIntent.startY);
+      }, LONG_PRESS_MS),
+    };
+  }
+
+  async function finishFlagIntent(clientX, clientY) {
+    if (!flagIntent) {
+      return;
+    }
+
+    const currentIntent = flagIntent;
+    if (currentIntent.active) {
+      updateFlagGestureHover(clientX, clientY);
+      suppressReveal = {
+        x: currentIntent.x,
+        y: currentIntent.y,
+        expiresAt: Date.now() + 800,
+      };
+    }
+
+    hideFlagGesture();
+
+    if (!currentIntent.active || !currentIntent.isHoveringTarget) {
+      return;
+    }
+
+    const result = await withAck("toggle_flag", {
+      roomId: currentIntent.roomId,
+      x: currentIntent.x,
+      y: currentIntent.y,
+    });
+
+    if (!result.ok) {
+      showMessage(result.message || "Failed to place flag");
+    }
+  }
+
+  function handleGlobalPointerMove(event) {
+    if (!flagIntent || event.pointerId !== flagIntent.pointerId) {
+      return;
+    }
+
+    if (!flagIntent.active) {
+      const moved = Math.hypot(event.clientX - flagIntent.startX, event.clientY - flagIntent.startY);
+      if (moved > PRE_ACTIVATION_MOVE_PX) {
+        hideFlagGesture();
+      }
+      return;
+    }
+
+    updateFlagGestureHover(event.clientX, event.clientY);
+  }
+
+  function handleGlobalPointerEnd(event) {
+    if (!flagIntent || event.pointerId !== flagIntent.pointerId) {
+      return;
+    }
+
+    finishFlagIntent(event.clientX, event.clientY);
   }
 
   function renderBoard(room) {
@@ -125,6 +296,7 @@
         const button = document.createElement("button");
         button.type = "button";
         button.className = "cell";
+
         if (cell.revealed) {
           button.classList.add("revealed");
         }
@@ -143,19 +315,32 @@
 
         button.textContent = getCellContent(cell);
         button.disabled = room.status !== "playing";
-        button.addEventListener("click", async () => {
+
+        button.addEventListener("click", async (event) => {
+          if (consumeSuppressedCell(x, y)) {
+            event.preventDefault();
+            return;
+          }
+
           const result = await withAck("reveal_cell", { roomId: room.id, x, y });
           if (!result.ok) {
-            showMessage(result.message || "翻格失败");
+            showMessage(result.message || "Failed to reveal cell");
           }
         });
+
         button.addEventListener("contextmenu", async (event) => {
           event.preventDefault();
+          hideFlagGesture();
           const result = await withAck("toggle_flag", { roomId: room.id, x, y });
           if (!result.ok) {
-            showMessage(result.message || "插旗失败");
+            showMessage(result.message || "Failed to place flag");
           }
         });
+
+        button.addEventListener("pointerdown", (event) => {
+          startFlagIntent(event, button, room.id, x, y);
+        });
+
         board.appendChild(button);
       });
     });
@@ -165,8 +350,10 @@
     const self = getPlayer(room.selfId);
     const isHost = self?.isHost;
     const isWaiting = room.status === "waiting";
+
+    copyLinkButton.disabled = !room.id;
     readyButton.disabled = !self || !isWaiting;
-    readyButton.textContent = self?.ready ? "取消准备" : "准备";
+    readyButton.textContent = self?.ready ? "Cancel Ready" : "Ready";
     startButton.disabled = !isHost || !isWaiting;
     restartButton.disabled = !isHost || room.status !== "finished";
   }
@@ -186,8 +373,8 @@
   function renderRoom(room) {
     roomState = room;
     roomTitle.textContent = room.name;
-    roomMeta.textContent = `${room.config.width} x ${room.config.height} / ${room.config.mines} 雷 / ${
-      room.config.mode === "competitive" ? "竞速模式" : "协作模式"
+    roomMeta.textContent = `${room.config.width} x ${room.config.height} / ${room.config.mines} mines / ${
+      room.config.mode === "competitive" ? "competitive" : "cooperative"
     }`;
     remainingFlags.textContent = String(room.game.remainingFlags);
     revealedProgress.textContent = `${room.game.revealedSafeCells} / ${room.game.safeCellsTotal}`;
@@ -196,16 +383,36 @@
     renderBoard(room);
     updateButtons(room);
     syncTimer(room);
+    setCopyButtonLabel("Copy Room Link");
   }
+
+  copyLinkButton.addEventListener("click", async () => {
+    if (!roomState) {
+      return;
+    }
+
+    try {
+      await writeClipboard(getRoomLink(roomState.id));
+      setCopyButtonLabel("Link Copied");
+      window.setTimeout(() => {
+        if (roomState) {
+          setCopyButtonLabel("Copy Room Link");
+        }
+      }, 1800);
+    } catch (error) {
+      showMessage("Failed to copy room link");
+    }
+  });
 
   readyButton.addEventListener("click", async () => {
     if (!roomState) {
       return;
     }
+
     const self = getPlayer(roomState.selfId);
     const result = await withAck("player_ready", { roomId: roomState.id, ready: !self.ready });
     if (!result.ok) {
-      showMessage(result.message || "更新准备状态失败");
+      showMessage(result.message || "Failed to update ready state");
     }
   });
 
@@ -213,9 +420,10 @@
     if (!roomState) {
       return;
     }
+
     const result = await withAck("start_game", { roomId: roomState.id });
     if (!result.ok) {
-      showMessage(result.message || "开始失败");
+      showMessage(result.message || "Failed to start game");
     }
   });
 
@@ -223,20 +431,27 @@
     if (!roomState) {
       return;
     }
+
     const result = await withAck("restart_game", { roomId: roomState.id });
     if (!result.ok) {
-      showMessage(result.message || "重开失败");
+      showMessage(result.message || "Failed to restart game");
     }
   });
 
   leaveButton.addEventListener("click", async () => {
+    hideFlagGesture();
     await withAck("leave_room", {});
     localStorage.removeItem(STORAGE_KEYS.currentRoomId);
     window.location.href = "/";
   });
 
+  document.addEventListener("pointermove", handleGlobalPointerMove);
+  document.addEventListener("pointerup", handleGlobalPointerEnd);
+  document.addEventListener("pointercancel", handleGlobalPointerEnd);
+  document.addEventListener("scroll", hideFlagGesture, true);
+
   socket.on("connect", async () => {
-    connectionState.textContent = "已连接";
+    connectionState.textContent = "Connected";
     const roomId = requestedRoomId || localStorage.getItem(STORAGE_KEYS.currentRoomId);
     if (!roomId) {
       window.location.href = "/";
@@ -247,14 +462,22 @@
       roomId,
       playerName: localStorage.getItem(STORAGE_KEYS.playerName) || "",
     });
-    if (!result.ok && result.message !== "游戏进行中，无法加入") {
-      showMessage(result.message || "无法进入房间");
-      window.location.href = "/";
+
+    if (!result.ok) {
+      window.setTimeout(() => {
+        if (roomState?.id === roomId) {
+          return;
+        }
+
+        showMessage(result.message || "Unable to join room");
+        window.location.href = "/";
+      }, 250);
     }
   });
 
   socket.on("disconnect", () => {
-    connectionState.textContent = "连接断开";
+    connectionState.textContent = "Disconnected";
+    hideFlagGesture();
   });
 
   socket.on("session", (session) => {
@@ -264,5 +487,16 @@
   socket.on("room_state", (room) => {
     localStorage.setItem(STORAGE_KEYS.currentRoomId, room.id);
     renderRoom(room);
+  });
+
+  socket.on("room_closed", ({ roomId, reason }) => {
+    if (!roomState || roomState.id !== roomId) {
+      return;
+    }
+
+    hideFlagGesture();
+    localStorage.removeItem(STORAGE_KEYS.currentRoomId);
+    showMessage(reason === "timeout" ? "Room expired after 5 minutes without starting." : "Room closed.");
+    window.location.href = "/";
   });
 })();

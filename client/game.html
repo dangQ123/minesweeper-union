@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>联机扫雷</title>
+    <title>Minesweeper Room</title>
     <link rel="stylesheet" href="/css/game.css" />
   </head>
   <body>
@@ -11,40 +11,41 @@
       <section class="sidebar">
         <div class="card">
           <div class="topline">
-            <a class="back-link" href="/">返回大厅</a>
-            <span id="connectionState" class="badge">连接中</span>
+            <a class="back-link" href="/">Back to Lobby</a>
+            <span id="connectionState" class="badge">Connecting</span>
           </div>
-          <h1 id="roomTitle">房间</h1>
+          <h1 id="roomTitle">Room</h1>
           <p id="roomMeta" class="muted"></p>
-          <p id="gameStatus" class="status-copy">等待开始</p>
+          <p id="gameStatus" class="status-copy">Waiting for host to start</p>
         </div>
 
         <div class="card">
           <div class="actions">
-            <button id="readyButton" class="primary-button" type="button">准备</button>
-            <button id="startButton" class="ghost-button" type="button">开始游戏</button>
-            <button id="restartButton" class="ghost-button" type="button">再来一局</button>
-            <button id="leaveButton" class="ghost-button" type="button">退出房间</button>
+            <button id="copyLinkButton" class="ghost-button" type="button">Copy Room Link</button>
+            <button id="readyButton" class="primary-button" type="button">Ready</button>
+            <button id="startButton" class="ghost-button" type="button">Start Game</button>
+            <button id="restartButton" class="ghost-button" type="button">Restart</button>
+            <button id="leaveButton" class="ghost-button" type="button">Leave Room</button>
           </div>
         </div>
 
         <div class="card">
           <div class="stat-row">
-            <span>剩余旗子</span>
+            <span>Remaining Flags</span>
             <strong id="remainingFlags">0</strong>
           </div>
           <div class="stat-row">
-            <span>已翻安全格</span>
+            <span>Safe Cells Revealed</span>
             <strong id="revealedProgress">0 / 0</strong>
           </div>
           <div class="stat-row">
-            <span>计时</span>
+            <span>Timer</span>
             <strong id="elapsedTime">00:00</strong>
           </div>
         </div>
 
         <div class="card">
-          <h2>玩家列表</h2>
+          <h2>Players</h2>
           <div id="playerList" class="player-list"></div>
         </div>
       </section>
@@ -53,6 +54,10 @@
         <div id="board" class="board"></div>
       </section>
     </main>
+
+    <div id="flagGesture" class="flag-gesture" aria-hidden="true">
+      <div id="flagGestureTarget" class="flag-gesture-target">F</div>
+    </div>
 
     <script src="/socket.io/socket.io.js"></script>
     <script src="/js/socket.js"></script>
